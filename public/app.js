@@ -23,7 +23,7 @@ sock.on('rv', v => { S.rv = v; reveal(); });
 function home() {
   const q = new URLSearchParams(location.search).get('room') || '';
   app.innerHTML = `<main><h1 class="logo"><span>お</span><span>え</span><span>か</span><span>き</span><small>パーティ</small></h1>
-   <p class="lead">お絵描きしりとり ＆ お絵描き伝言ゲーム<br>最大6人でオンライン対戦！</p>
+   <p class="lead">描いて当てるしりとり ＆ 絵と言葉の伝言ゲーム<br>最大6人でオンライン対戦！</p>
    <section class="card">
     <label>なまえ<input id="nm" maxlength="10" placeholder="ニックネーム" value="${esc(localStorage.getItem('nm') || '')}"></label>
     <button class="btn big pink" id="mk">ルームをつくる</button>
@@ -44,7 +44,7 @@ function home() {
 
 function lobby() {
   const r = S.room, host = r.host === S.me, n = r.players.length;
-  const modes = [['shiritori', '🔤 お絵描きしりとり', '絵を見て言葉を当てて、しりとりでつなぐ！'], ['telephone', '📞 お絵描き伝言ゲーム', 'お題→絵→言葉…と変わっていく伝言！']];
+  const modes = [['shiritori', '🔤 描いて当てるしりとり', '描く → みんなで当てる → 最後の文字でつなぐ！'], ['telephone', '📞 絵と言葉の伝言ゲーム', 'お題 → 絵 → 言葉 → 絵…と伝わるたびに変わる！']];
   app.innerHTML = `<main>
    <div class="code-card"><small>ルームコード（${n}/6人）</small><b>${r.code}</b>
     <div class="row"><button class="btn sm" id="cc">コードをコピー</button><button class="btn sm" id="cl">招待リンクをコピー</button></div></div>
@@ -93,6 +93,7 @@ function retract() {
     S.sent = false;
     if (!$('#stage').firstChild) {
       stage(S.task); const e = res.entry || {}, tx = $('#tx'); if (tx) tx.value = e.text || '';
+      if (e.guesses) $$('.gi input').forEach(el => el.value = e.guesses[el.dataset.b] || '');
       if (e.image) { const im = new Image(); im.onload = () => $('#cv')?.getContext('2d').drawImage(im, 0, 0, 720, 540); im.src = e.image; }
     }
     $('#wait').hidden = true; $('#stage').hidden = false; $('#tx')?.focus();
@@ -100,6 +101,7 @@ function retract() {
 }
 
 function stage(t) {
+  if (t.items) return guessGrid(t);
   const sh = S.room.mode === 'shiritori', k = t.kind, K = t.kana ? `<span class="kana">${esc(t.kana)}</span>` : '';
   const pic = t.image ? `<img class="pic" src="${t.image}" alt="前の人が描いた絵">` : '<div class="pic">絵が届かなかった…</div>';
   const head = {
@@ -116,9 +118,17 @@ function stage(t) {
   if (k === 'write') $('#dice').onclick = () => { tx.value = rndEx(); tx.focus(); };
   $('#ok').onclick = () => submit(false);
 }
+function guessGrid(t) {
+  $('#stage').innerHTML = `<div class="prompt"><h2>🤔 みんなの絵を当てよう</h2><p>それぞれ、左の文字から始まる言葉で答えてね。わからないときは空欄でOK！</p></div>
+   <div class="gg">${t.items.map(x => `<div class="gi">${x.image ? `<img class="pic" src="${x.image}" alt="">` : '<div class="pic">絵が届かなかった…</div>'}<label><span class="kana">${esc(x.kana)}</span><input data-b="${x.b}" maxlength="20" autocomplete="off" placeholder="ひらがなで答えてね"></label></div>`).join('')}</div>
+   <div class="inp"><button class="btn pink" id="ok">できた！</button></div>`;
+  $('#ok').onclick = () => submit(false);
+  $('.gi input').focus();
+}
 function submit(auto) {
   if (S.sent) return;
   const d = { auto, round: S.task.round, text: $('#tx')?.value || '' };
+  if (S.task.items) d.guesses = Object.fromEntries([...$$('.gi input')].map(el => [el.dataset.b, el.value]));
   if (S.task.kind === 'draw' && S.getImg) d.image = S.getImg();
   if (auto) S.sent = true;
   sock.emit('submit', d, res => { if (res?.ok) { S.sent = true; waitView(d); } else if (!auto) toast(res?.msg || 'うまく送れなかったよ'); });
@@ -156,7 +166,9 @@ function reveal() {
   const bk = R.books[v.b], sh = R.mode === 'shiritori', host = S.room.host === S.me, o = P(bk.owner);
   const lastE = v.s >= bk.entries.length, more = v.b < R.books.length - 1;
   const verb = { write: 'がお題を書いた', draw: 'が描いた', guess: 'が答えた' };
-  const card = e => { const p = P(e.by);
+  const card = e => {
+    if (e.list) return `<article class="ent guess${e.all ? ' good' : ''}"><div class="who"><span class="av">🤔</span>みんなの答え</div><div class="gl">${e.list.map(g => { const q = P(g.by); return `<div class="g ${g.ok ? 'ok' : 'ng'}"><span class="av">${q.avatar}</span><span>${esc(q.name)}</span><b>${esc(g.text || '—')}</b><i>${g.ok ? '⭕' : '❌'}</i></div>`; }).join('')}</div><div class="sc">${e.all ? '全員正解！全員に2pt' : `描いた人 +${e.correct}pt ／ 当てた人 +1pt`}</div>${e.all ? '<b class="stamp">みんな正解！</b>' : ''}</article>`;
+    const p = P(e.by);
     const body = e.kind === 'draw'
       ? (e.image ? `<img src="${e.image}" alt="描かれた絵">` : '<div class="pic">時間切れ…</div>') + (sh ? `<div class="ans">${e.kana ? `<span class="kana">${esc(e.kana)}</span>` : ''}${esc(e.text || '？')}</div>` : '')
       : `<div class="bubble">${esc(e.text || '（時間切れ）')}</div>`;
@@ -173,7 +185,7 @@ function final() {
   const rank = S.room.players.map(p => ({ p, s: R.scores[p.id] || 0 })).sort((a, b) => b.s - a.s);
   app.innerHTML = `<main class="final"><h1>🎉 おつかれさま！</h1>
    ${R.mode === 'shiritori'
-     ? `<ol class="rank">${rank.map((x, i) => `<li><span class="no">${i + 1}</span><span class="av">${x.p.avatar}</span><b>${esc(x.p.name)}</b><span class="pt">${x.s}pt</span></li>`).join('')}</ol><p class="note">絵と答えがピッタリ一致すると、描いた人と答えた人に1ptずつ！</p>`
+     ? `<ol class="rank">${rank.map((x, i) => `<li><span class="no">${i + 1}</span><span class="av">${x.p.avatar}</span><b>${esc(x.p.name)}</b><span class="pt">${x.s}pt</span></li>`).join('')}</ol><p class="note">描いた人は「正解した人数×1pt」、当てた人は1pt。全員正解なら全員に2pt！</p>`
      : '<p class="lead">伝言のたびに変わっていく絵と言葉、最高だったね！</p>'}
    ${host ? '<button class="btn big pink" id="again">もう一度あそぶ</button>' : '<p class="wait">ホストの操作を待っているよ…</p>'}
    <button class="link" id="lv">部屋を出る</button></main>`;

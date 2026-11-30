@@ -40,7 +40,8 @@ const pub = r => ({ code: r.code, host: r.host, phase: r.phase, mode: r.mode, dr
   players: r.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, online: p.online, done: !!r.done?.has(p.id) })) });
 const sync = r => io.to(r.code).emit('room', pub(r));
 const kindOf = (r, i) => r.mode === 'telephone' ? (i === 0 ? 'write' : i % 2 ? 'draw' : 'guess') : (i % 2 ? 'guess' : 'draw');
-const bookOf = (r, p, i) => { const N = r.players.length; return r.books[((r.players.indexOf(p) - i) % N + N) % N]; };
+const bookOf = (r, p, i) => { const N = r.players.length, s = r.mode === 'shiritori' ? i >> 1 : i; return r.books[((r.players.indexOf(p) - s) % N + N) % N]; };
+const guessItems = (r, p) => r.books.map((b, k) => ({ b: k, e0: b.entries[r.round - 1] })).filter(x => x.e0 && x.e0.by !== p.id);
 const addPlayer = (r, name) => {
   const used = new Set(r.players.map(p => p.avatar)), base = String(name || '').trim().slice(0, 10) || 'ななし';
   let nm = base, k = 2; while (r.players.some(x => x.name === nm)) nm = base + k++;
@@ -51,21 +52,28 @@ const addPlayer = (r, name) => {
 
 function sendTask(r, p) {
   if (!p.online) return;
-  const i = r.round, k = kindOf(r, i), b = bookOf(r, p, i), prev = b.entries[i - 1] || {};
-  io.to(p.sid).emit('task', { round: i + 1, total: r.players.length, kind: k, sec: r.sec, deadline: r.deadline, now: Date.now(), kana: b.kana,
+  const i = r.round, k = kindOf(r, i), T = { round: i + 1, total: r.total, kind: k, sec: r.sec, deadline: r.deadline, now: Date.now(), done: r.done.has(p.id) };
+  if (r.mode === 'shiritori' && k === 'guess') return io.to(p.sid).emit('task', { ...T, items: guessItems(r, p).map(x => ({ b: x.b, image: x.e0.image, kana: x.e0.kana })) });
+  const b = bookOf(r, p, i), prev = b.entries[i - 1] || {};
+  io.to(p.sid).emit('task', { ...T, kana: b.kana,
     text: k === 'draw' && r.mode === 'telephone' ? prev.text : undefined, image: k === 'guess' ? prev.image : undefined, done: r.done.has(p.id) });
 }
 function fill(r) {
   const i = r.round, k = kindOf(r, i);
+  if (r.mode === 'shiritori' && k === 'guess') return;
   r.players.forEach(p => { const b = bookOf(r, p, i);
     if (!b.entries[i]) b.entries[i] = { by: p.id, kind: k, kana: b.kana, image: null, text: r.mode === 'telephone' ? '（時間切れ）' : '', miss: true }; });
 }
 function nextRound(r) {
   clearTimeout(r.timer); clearTimeout(r.adv);
-  if (++r.round >= r.players.length) return finish(r);
-  const k = kindOf(r, r.round), sec = k === 'draw' ? r.drawSec : 40;
+  if (++r.round >= r.total) return finish(r);
+  const k = kindOf(r, r.round), N = r.players.length, sh = r.mode === 'shiritori';
+  const sec = k === 'draw' ? r.drawSec : sh ? Math.min(90, 15 + 15 * (N - 1)) : 40;
   r.done = new Set(); r.sec = sec; r.deadline = Date.now() + sec * 1000;
-  if (r.mode === 'shiritori') r.books.forEach(b => { const prev = b.entries[r.round - 1]; b.kana = k === 'draw' ? (prev && lastKana(prev.text)) || rnd(STARTS) : prev.kana; });
+  if (sh) r.books.forEach(b => {
+    if (k === 'draw') { const prev = b.entries[r.round - 2]; b.kana = (prev && lastKana(prev.text)) || rnd(STARTS); }
+    else b.entries[r.round] = { kind: 'guess', kana: b.entries[r.round - 1].kana, guesses: {} };
+  });
   sync(r);
   r.players.forEach(p => sendTask(r, p));
   r.timer = setTimeout(() => { fill(r); nextRound(r); }, sec * 1000 + 4000);
@@ -77,12 +85,14 @@ function checkAdvance(r) {
 }
 function finish(r) {
   r.phase = 'reveal'; r.rv = { b: 0, s: 0 }; r.done = null;
-  const scores = {};
+  const scores = {}, add = (id, n) => scores[id] = (scores[id] || 0) + n;
   if (r.mode === 'shiritori') r.books.forEach(b => b.entries.forEach((e, i) => {
-    const g = b.entries[i + 1];
-    if (e.kind === 'draw' && g && !e.miss && !g.miss && norm(e.text) === norm(g.text)) {
-      e.ok = g.ok = true; [e.by, g.by].forEach(id => scores[id] = (scores[id] || 0) + 1);
-    }
+    if (e.kind !== 'guess') return;
+    const d0 = b.entries[i - 1], gs = r.players.filter(p => p.id !== d0.by);
+    e.list = gs.map(p => { const t = e.guesses[p.id] || ''; return { by: p.id, text: t, ok: !d0.miss && !!t && norm(t) === norm(d0.text) }; });
+    e.correct = e.list.filter(x => x.ok).length; e.all = gs.length > 0 && e.correct === gs.length;
+    if (e.all) { add(d0.by, 2); e.list.forEach(x => add(x.by, 2)); }          // 全員正解 → 全員に2点
+    else { add(d0.by, e.correct); e.list.forEach(x => x.ok && add(x.by, 1)); } // 描いた人=正解者数×1点 / 当てた人=1点
   }));
   r.result = { mode: r.mode, scores, books: r.books.map(b => ({ owner: b.owner, entries: b.entries })) };
   sync(r); io.to(r.code).emit('result', r.result); io.to(r.code).emit('rv', r.rv);
@@ -138,13 +148,21 @@ io.on('connection', socket => {
     const r = room; if (!r || r.host !== me.id || r.phase !== 'lobby') return;
     if (r.players.length < 2) return err('2人以上で始められるよ');
     r.phase = 'play'; r.round = -1; r.books = r.players.map(p => ({ owner: p.id, entries: [] }));
+    r.total = r.mode === 'shiritori' ? 2 * Math.min(r.players.length, 3) : r.players.length;
     nextRound(r);
   });
   socket.on('submit', (d, ack) => {
     d = d || {}; const done = typeof ack === 'function' ? ack : () => {};
     const r = room;
     if (!r || r.phase !== 'play' || r.done.has(me.id) || d.round !== r.round + 1) return done({ ok: true });
-    const i = r.round, k = kindOf(r, i), b = bookOf(r, me, i);
+    const i = r.round, k = kindOf(r, i);
+    if (r.mode === 'shiritori' && k === 'guess') {
+      const g = d.guesses || {}, items = guessItems(r, me);
+      if (!d.auto) for (const x of items) { const t = String(g[x.b] || '').trim(), m = t && wordErr(t, x.e0.kana); if (m) return done({ ok: false, msg: m }); }
+      items.forEach(x => { r.books[x.b].entries[i].guesses[me.id] = String(g[x.b] || '').trim().slice(0, 40); });
+      r.done.add(me.id); done({ ok: true }); sync(r); return checkAdvance(r);
+    }
+    const b = bookOf(r, me, i);
     const e = { by: me.id, kind: k, kana: b.kana };
     if (k === 'draw') e.image = typeof d.image === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(d.image) && d.image.length < 1.5e6 ? d.image : null;
     if (k !== 'draw' || r.mode === 'shiritori') e.text = String(d.text || '').trim().slice(0, 40);
@@ -159,7 +177,13 @@ io.on('connection', socket => {
   socket.on('retract', (d, ack) => {
     const done = typeof ack === 'function' ? ack : () => {}, r = room;
     if (!r || r.phase !== 'play' || !r.done.has(me.id) || d?.round !== r.round + 1) return done({ ok: false });
-    const i = r.round, b = bookOf(r, me, i), e = b.entries[i];
+    const i = r.round;
+    if (r.mode === 'shiritori' && kindOf(r, i) === 'guess') {
+      const out = {};
+      guessItems(r, me).forEach(x => { const g = r.books[x.b].entries[i].guesses; out[x.b] = g[me.id]; delete g[me.id]; });
+      r.done.delete(me.id); done({ ok: true, entry: { guesses: out } }); sync(r); return checkAdvance(r);
+    }
+    const b = bookOf(r, me, i), e = b.entries[i];
     if (!e || e.by !== me.id) return done({ ok: false });
     delete b.entries[i]; r.done.delete(me.id);
     done({ ok: true, entry: { text: e.text, image: e.image } }); sync(r); checkAdvance(r);

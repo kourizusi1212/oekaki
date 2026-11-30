@@ -93,3 +93,12 @@ canvas{width:100%;aspect-ratio:4/3;touch-action:none;cursor:crosshair;display:bl
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #stage,#wait{display:flex;flex-direction:column;gap:16px}[hidden]{display:none!important}
 .waiting b{background:var(--yellow);border-radius:8px;padding:0 10px}
+.gg{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.gi{background:#fff;border:3px solid var(--ink);border-radius:18px;box-shadow:4px 4px 0 var(--ink);padding:12px;display:flex;flex-direction:column;gap:10px;align-items:center}
+.gi label{flex-direction:row;align-items:center;gap:8px;width:100%}
+.gl{display:flex;flex-direction:column;gap:8px;width:100%}
+.g{display:flex;align-items:center;gap:10px;border:3px solid var(--ink);border-radius:14px;padding:6px 10px;background:#fffdf6}
+.g.ok{background:#d9fbef}.g.ng{background:#ffe3e3}.g .av{width:34px;height:34px;font-size:18px;border-width:2px}
+.g span:nth-child(2){font-size:13px;opacity:.7}
+.g b{flex:1;text-align:right;font-family:'Dela Gothic One',sans-serif;font-weight:400;word-break:break-all}
+.sc{font-size:14px;font-weight:900}
