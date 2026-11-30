@@ -61,7 +61,7 @@ function fill(r) {
     if (!b.entries[i]) b.entries[i] = { by: p.id, kind: k, kana: b.kana, image: null, text: r.mode === 'telephone' ? '（時間切れ）' : '', miss: true }; });
 }
 function nextRound(r) {
-  clearTimeout(r.timer);
+  clearTimeout(r.timer); clearTimeout(r.adv);
   if (++r.round >= r.players.length) return finish(r);
   const k = kindOf(r, r.round), sec = k === 'draw' ? r.drawSec : 40;
   r.done = new Set(); r.sec = sec; r.deadline = Date.now() + sec * 1000;
@@ -71,8 +71,9 @@ function nextRound(r) {
   r.timer = setTimeout(() => { fill(r); nextRound(r); }, sec * 1000 + 4000);
 }
 function checkAdvance(r) {
+  clearTimeout(r.adv);
   if (r.phase !== 'play' || !r.players.some(p => p.online)) return;
-  if (r.players.every(p => p.gone || r.done.has(p.id))) { fill(r); nextRound(r); }
+  if (r.players.every(p => p.gone || r.done.has(p.id))) r.adv = setTimeout(() => { if (r.phase === 'play') { fill(r); nextRound(r); } }, 3000);
 }
 function finish(r) {
   r.phase = 'reveal'; r.rv = { b: 0, s: 0 }; r.done = null;
@@ -154,6 +155,14 @@ io.on('connection', socket => {
     }
     if (r.mode === 'telephone' && 'text' in e && !e.text) e.text = '（時間切れ）';
     b.entries[i] = e; r.done.add(me.id); done({ ok: true }); sync(r); checkAdvance(r);
+  });
+  socket.on('retract', (d, ack) => {
+    const done = typeof ack === 'function' ? ack : () => {}, r = room;
+    if (!r || r.phase !== 'play' || !r.done.has(me.id) || d?.round !== r.round + 1) return done({ ok: false });
+    const i = r.round, b = bookOf(r, me, i), e = b.entries[i];
+    if (!e || e.by !== me.id) return done({ ok: false });
+    delete b.entries[i]; r.done.delete(me.id);
+    done({ ok: true, entry: { text: e.text, image: e.image } }); sync(r); checkAdvance(r);
   });
   socket.on('next', () => {
     const r = room; if (!r || r.phase !== 'reveal' || r.host !== me.id) return;

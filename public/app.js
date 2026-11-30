@@ -67,7 +67,7 @@ function lobby() {
 
 function game(t) {
   Object.assign(S, { task: t, off: t.now - Date.now(), sent: t.done, getImg: null });
-  app.innerHTML = `<main class="game"><header><div class="rd">ROUND <b>${t.round}</b>/${t.total}</div><div class="tm" id="tm"><i id="bar"></i><span id="sec"></span></div></header><div id="done" class="done"></div><section id="stage"></section></main>`;
+  app.innerHTML = `<main class="game"><header><div class="rd">ROUND <b>${t.round}</b>/${t.total}</div><div class="tm" id="tm"><i id="bar"></i><span id="sec"></span></div></header><div id="done" class="done"></div><section id="stage"></section><section id="wait" hidden></section></main>`;
   updateDone(); t.done ? waitView() : stage(t);
   clearInterval(S.iv);
   S.iv = setInterval(() => {
@@ -80,8 +80,24 @@ function game(t) {
 function updateDone() {
   const d = $('#done'); if (!d) return;
   d.innerHTML = S.room.players.map(p => `<span class="${p.done ? 'ok' : ''}${p.online ? '' : ' off'}">${p.avatar}<small>${esc(p.name)}</small></span>`).join('');
+  const h = $('#hint'); if (h) h.textContent = S.room.players.every(p => p.done || !p.online) ? 'みんな終わったよ！まもなく次へ進むよ' : '全員が終わると次のラウンドへ進むよ';
 }
-function waitView() { $('#stage').innerHTML = '<div class="waiting"><div class="spin"></div><h2>みんなを待っているよ…</h2><p>全員が終わると次のラウンドへ進むよ</p></div>'; }
+function waitView(d) {
+  $('#stage').hidden = true; const w = $('#wait'); w.hidden = false;
+  w.innerHTML = `<div class="waiting"><div class="spin"></div><h2>みんなを待っているよ…</h2>${d?.text ? `<p>あなたの答え：<b>${esc(d.text)}</b></p>` : ''}<p id="hint"></p><button class="btn" id="undo">✏️ 取り消して直す</button></div>`;
+  $('#undo').onclick = retract; updateDone();
+}
+function retract() {
+  sock.emit('retract', { round: S.task.round }, res => {
+    if (!res?.ok) return toast('もう次へ進んじゃった…');
+    S.sent = false;
+    if (!$('#stage').firstChild) {
+      stage(S.task); const e = res.entry || {}, tx = $('#tx'); if (tx) tx.value = e.text || '';
+      if (e.image) { const im = new Image(); im.onload = () => $('#cv')?.getContext('2d').drawImage(im, 0, 0, 720, 540); im.src = e.image; }
+    }
+    $('#wait').hidden = true; $('#stage').hidden = false; $('#tx')?.focus();
+  });
+}
 
 function stage(t) {
   const sh = S.room.mode === 'shiritori', k = t.kind, K = t.kana ? `<span class="kana">${esc(t.kana)}</span>` : '';
@@ -96,7 +112,7 @@ function stage(t) {
    <div class="inp">${k !== 'draw' || sh ? `<input id="tx" maxlength="${sh ? 20 : 40}" autocomplete="off" placeholder="${ph}">` : ''}${k === 'write' ? '<button class="btn" id="dice" title="ランダムお題">🎲</button>' : ''}<button class="btn pink" id="ok">できた！</button></div>`;
   if (k === 'draw') S.getImg = paint();
   const tx = $('#tx');
-  if (tx) { tx.onkeydown = e => e.key === 'Enter' && !e.isComposing && submit(false); if (k !== 'draw') tx.focus(); }
+  if (tx) { tx.onkeydown = e => { if (k !== 'draw' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit(false); }; if (k !== 'draw') tx.focus(); }
   if (k === 'write') $('#dice').onclick = () => { tx.value = rndEx(); tx.focus(); };
   $('#ok').onclick = () => submit(false);
 }
@@ -105,7 +121,7 @@ function submit(auto) {
   const d = { auto, round: S.task.round, text: $('#tx')?.value || '' };
   if (S.task.kind === 'draw' && S.getImg) d.image = S.getImg();
   if (auto) S.sent = true;
-  sock.emit('submit', d, res => { if (res?.ok) { S.sent = true; waitView(); } else if (!auto) toast(res?.msg || 'うまく送れなかったよ'); });
+  sock.emit('submit', d, res => { if (res?.ok) { S.sent = true; waitView(d); } else if (!auto) toast(res?.msg || 'うまく送れなかったよ'); });
 }
 
 function paintUI() {
