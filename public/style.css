@@ -13,7 +13,7 @@ h1,h2,h3,.kana,.word,.rd,.bubble,.ans,.stamp,.logo{font-family:'Dela Gothic One'
 label{display:flex;flex-direction:column;gap:6px;font-size:14px}
 input{font:inherit;font-size:18px;padding:12px 14px;border:3px solid var(--ink);border-radius:14px;background:#fffdf6;outline:none;width:100%;min-width:0}
 input:focus-visible{box-shadow:0 0 0 4px #ffc93c99}
-#cd{text-transform:uppercase;letter-spacing:.3em;text-align:center;font-family:'Dela Gothic One',sans-serif;font-weight:400}
+#cd{font:400 30px 'Dela Gothic One',sans-serif;letter-spacing:.35em;padding-left:calc(14px + .35em);text-align:center}#cd::placeholder{opacity:.3}
 .btn{font:inherit;font-weight:900;border:3px solid var(--ink);border-radius:16px;background:#fff;padding:10px 18px;cursor:pointer;box-shadow:4px 4px 0 var(--ink);transition:transform .08s,box-shadow .08s;color:var(--ink)}
 .btn:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 var(--ink)}
 .btn:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}

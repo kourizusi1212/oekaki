@@ -34,16 +34,18 @@ const lastKana = w => {
   return k === 'ん' ? null : k;
 };
 
-const mkCode = () => { let c; do c = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random() * 32 | 0]).join(''); while (rooms.has(c)); return c; };
+const mkCode = () => { let c; do c = String(crypto.randomInt(10000, 100000)); while (rooms.has(c)); return c; };
+const normCode = s => String(s || '').normalize('NFKC').replace(/\D/g, '').slice(0, 5);
 const pub = r => ({ code: r.code, host: r.host, phase: r.phase, mode: r.mode, drawSec: r.drawSec,
   players: r.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, online: p.online, done: !!r.done?.has(p.id) })) });
 const sync = r => io.to(r.code).emit('room', pub(r));
 const kindOf = (r, i) => r.mode === 'telephone' ? (i === 0 ? 'write' : i % 2 ? 'draw' : 'guess') : (i % 2 ? 'guess' : 'draw');
 const bookOf = (r, p, i) => { const N = r.players.length; return r.books[((r.players.indexOf(p) - i) % N + N) % N]; };
 const addPlayer = (r, name) => {
-  const used = new Set(r.players.map(p => p.avatar));
+  const used = new Set(r.players.map(p => p.avatar)), base = String(name || '').trim().slice(0, 10) || 'ななし';
+  let nm = base, k = 2; while (r.players.some(x => x.name === nm)) nm = base + k++;
   const p = { id: crypto.randomBytes(4).toString('hex'), token: crypto.randomBytes(12).toString('hex'),
-    name: String(name || '').trim().slice(0, 10) || 'ななし', avatar: AVATARS.find(a => !used.has(a)), online: true };
+    name: nm, avatar: AVATARS.find(a => !used.has(a)), online: true };
   r.players.push(p); return p;
 };
 
@@ -96,6 +98,7 @@ function drop(r, p) {
 io.on('connection', socket => {
   let room = null, me = null;
   const err = m => socket.emit('err', m);
+  const detach = () => { if (!room) return; const r = room, p = me; socket.leave(r.code); p.online = false; room = me = null; drop(r, p); };
   const attach = (r, p) => {
     room = r; me = p; p.sid = socket.id; p.online = true; p.gone = false; clearTimeout(r.gc); socket.join(r.code);
     socket.emit('joined', { code: r.code, id: p.id, token: p.token });
@@ -105,14 +108,16 @@ io.on('connection', socket => {
   };
 
   socket.on('create', ({ name } = {}) => {
-    if (room) return;
+    detach();
     const r = { code: mkCode(), players: [], phase: 'lobby', mode: 'shiritori', drawSec: 60 };
     rooms.set(r.code, r); const p = addPlayer(r, name); r.host = p.id; attach(r, p);
   });
   socket.on('join', ({ name, code } = {}) => {
-    if (room) return;
-    const r = rooms.get(String(code || '').toUpperCase().trim());
-    if (!r) return err('そのルームコードの部屋は見つからないよ');
+    const c = normCode(code);
+    if (room && room.code === c) return attach(room, me);
+    detach();
+    const r = rooms.get(c);
+    if (!r) return err('その部屋は見つからないよ。数字5桁をもう一度確認してね');
     if (r.phase !== 'lobby') return err('もうゲームが始まっているよ');
     if (r.players.length >= MAX) return err('満員だよ（最大6人）');
     attach(r, addPlayer(r, name));
@@ -160,10 +165,7 @@ io.on('connection', socket => {
     const r = room; if (!r || r.phase !== 'reveal' || r.host !== me.id) return;
     r.players = r.players.filter(p => !p.gone); r.phase = 'lobby'; r.books = r.result = r.rv = r.done = null; sync(r);
   });
-  socket.on('leave', () => {
-    if (!room) return;
-    const r = room, p = me; socket.leave(r.code); p.online = false; room = me = null; drop(r, p);
-  });
+  socket.on('leave', detach);
   socket.on('disconnect', () => {
     if (!room || !me || me.sid !== socket.id) return;
     const r = room, p = me; p.online = false; sync(r);

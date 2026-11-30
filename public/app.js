@@ -9,7 +9,9 @@ const rndEx = () => EX[Math.random() * EX.length | 0];
 const COLORS = ['#2b2118', '#8a8a8a', '#ff5d73', '#ff9142', '#ffc93c', '#7ccf4a', '#2ec4a6', '#3d8bff', '#8b5cf6', '#ff7ac8', '#8b5a2b'];
 const leave = () => { sock.emit('leave'); sessionStorage.removeItem('oe'); S.room = null; clearInterval(S.iv); history.replaceState(null, '', '/'); home(); };
 
-sock.on('connect', () => { const s = JSON.parse(sessionStorage.getItem('oe') || 'null'); s ? sock.emit('resume', s) : S.room || home(); });
+const saved = () => JSON.parse(sessionStorage.getItem('oe') || 'null');
+sock.on('connect', () => { const s = saved(); if (s) sock.emit('resume', s); });
+saved() ? app.innerHTML = '<main><div class="waiting"><div class="spin"></div><h2>つなげているよ…</h2></div></main>' : home();
 sock.on('gone', () => { sessionStorage.removeItem('oe'); S.room = null; toast('部屋が見つからなかったよ'); home(); });
 sock.on('err', toast);
 sock.on('joined', j => { S.me = j.id; sessionStorage.setItem('oe', JSON.stringify({ code: j.code, token: j.token })); });
@@ -26,13 +28,18 @@ function home() {
     <label>なまえ<input id="nm" maxlength="10" placeholder="ニックネーム" value="${esc(localStorage.getItem('nm') || '')}"></label>
     <button class="btn big pink" id="mk">ルームをつくる</button>
     <div class="or">— または —</div>
-    <label>ルームコード<input id="cd" maxlength="5" placeholder="ABCDE" autocapitalize="characters" autocomplete="off" value="${esc(q)}"></label>
+    <label>ルームコード（数字5桁）<input id="cd" inputmode="numeric" enterkeyhint="go" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="12345" value="${esc(q)}"></label>
     <button class="btn big blue" id="jn">コードで入る</button>
    </section></main>`;
   const name = () => { const v = $('#nm').value.trim(); if (!v) toast('なまえを入力してね'); else localStorage.setItem('nm', v); return v; };
-  $('#mk').onclick = () => { const n = name(); n && sock.emit('create', { name: n }); };
-  $('#jn').onclick = () => { const n = name(), c = $('#cd').value.trim(); if (n) c ? sock.emit('join', { name: n, code: c }) : toast('ルームコードを入力してね'); };
-  $('#cd').onkeydown = e => e.key === 'Enter' && $('#jn').click();
+  const cd = $('#cd'), fix = () => { const v = cd.value.normalize('NFKC').replace(/\D/g, '').slice(0, 5); if (cd.value !== v) cd.value = v; };
+  const go = (ev, d) => { if (!sock.connected) toast('サーバーに接続中…つながり次第すすむよ'); sock.emit(ev, d); };
+  $('#mk').onclick = () => { const n = name(); n && go('create', { name: n }); };
+  $('#jn').onclick = () => { fix(); const n = name(); if (!n) return; if (cd.value.length !== 5) return toast('ルームコードは数字5桁だよ'); go('join', { name: n, code: cd.value }); };
+  cd.addEventListener('input', e => { if (!e.isComposing) fix(); });
+  cd.addEventListener('compositionend', fix);
+  cd.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) $('#jn').click(); };
+  fix();
 }
 
 function lobby() {
