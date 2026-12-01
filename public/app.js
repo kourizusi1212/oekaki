@@ -119,8 +119,8 @@ function stage(t) {
   $('#ok').onclick = () => submit(false);
 }
 function guessGrid(t) {
-  $('#stage').innerHTML = `<div class="prompt"><h2>🤔 みんなの絵を当てよう</h2><p>それぞれ、左の文字から始まる言葉で答えてね。わからないときは空欄でOK！</p></div>
-   <div class="gg">${t.items.map(x => `<div class="gi">${x.image ? `<img class="pic" src="${x.image}" alt="">` : '<div class="pic">絵が届かなかった…</div>'}<label><span class="kana">${esc(x.kana)}</span><input data-b="${x.b}" maxlength="20" autocomplete="off" placeholder="ひらがなで答えてね"></label></div>`).join('')}</div>
+  $('#stage').innerHTML = `<div class="prompt"><h2>🤔 みんなの絵を当てよう</h2><p>ヒントはなし！ 絵だけを見て、なんの絵か答えてね。わからないときは空欄でOK！</p></div>
+   <div class="gg">${t.items.map(x => `<div class="gi">${x.image ? `<img class="pic" src="${x.image}" alt="">` : '<div class="pic">絵が届かなかった…</div>'}<label><input data-b="${x.b}" maxlength="20" autocomplete="off" placeholder="ひらがなで答えてね"></label></div>`).join('')}</div>
    <div class="inp"><button class="btn pink" id="ok">できた！</button></div>`;
   $('#ok').onclick = () => submit(false);
   $('.gi input').focus();

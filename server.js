@@ -53,7 +53,7 @@ const addPlayer = (r, name) => {
 function sendTask(r, p) {
   if (!p.online) return;
   const i = r.round, k = kindOf(r, i), T = { round: i + 1, total: r.total, kind: k, sec: r.sec, deadline: r.deadline, now: Date.now(), done: r.done.has(p.id) };
-  if (r.mode === 'shiritori' && k === 'guess') return io.to(p.sid).emit('task', { ...T, items: guessItems(r, p).map(x => ({ b: x.b, image: x.e0.image, kana: x.e0.kana })) });
+  if (r.mode === 'shiritori' && k === 'guess') return io.to(p.sid).emit('task', { ...T, items: guessItems(r, p).map(x => ({ b: x.b, image: x.e0.image })) });
   const b = bookOf(r, p, i), prev = b.entries[i - 1] || {};
   io.to(p.sid).emit('task', { ...T, kana: b.kana,
     text: k === 'draw' && r.mode === 'telephone' ? prev.text : undefined, image: k === 'guess' ? prev.image : undefined, done: r.done.has(p.id) });
@@ -72,7 +72,7 @@ function nextRound(r) {
   r.done = new Set(); r.sec = sec; r.deadline = Date.now() + sec * 1000;
   if (sh) r.books.forEach(b => {
     if (k === 'draw') { const prev = b.entries[r.round - 2]; b.kana = (prev && lastKana(prev.text)) || rnd(STARTS); }
-    else b.entries[r.round] = { kind: 'guess', kana: b.entries[r.round - 1].kana, guesses: {} };
+    else b.entries[r.round] = { kind: 'guess', guesses: {} };
   });
   sync(r);
   r.players.forEach(p => sendTask(r, p));
@@ -158,7 +158,7 @@ io.on('connection', socket => {
     const i = r.round, k = kindOf(r, i);
     if (r.mode === 'shiritori' && k === 'guess') {
       const g = d.guesses || {}, items = guessItems(r, me);
-      if (!d.auto) for (const x of items) { const t = String(g[x.b] || '').trim(), m = t && wordErr(t, x.e0.kana); if (m) return done({ ok: false, msg: m }); }
+      if (!d.auto) for (const x of items) { const t = String(g[x.b] || '').trim(), m = t && wordErr(t); if (m) return done({ ok: false, msg: m }); }
       items.forEach(x => { r.books[x.b].entries[i].guesses[me.id] = String(g[x.b] || '').trim().slice(0, 40); });
       r.done.add(me.id); done({ ok: true }); sync(r); return checkAdvance(r);
     }
